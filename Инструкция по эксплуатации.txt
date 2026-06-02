@@ -1,0 +1,176 @@
+Инструкция по развёртыванию системы автоматического реферирования научных текстов
+Системные требования
+Операционная система: Linux (Ubuntu 20.04/22.04), macOS или Windows 10/11 (с WSL2)
+
+Процессор: 4 ядра, 2.0 ГГц (рекомендуется 8 ядер для работы с моделями)
+
+Оперативная память: минимум 16 ГБ (рекомендуется 32 ГБ)
+
+Дисковое пространство: минимум 20 ГБ (модели ruT5, fastText, ruBERT)
+
+GPU (опционально): NVIDIA GPU с поддержкой CUDA 11.8+ (Tesla T4, RTX 3060 или выше)
+
+Предварительная установка
+Установите Docker и Docker Compose
+
+Docker Engine
+
+Docker Compose
+
+Установите Git
+
+sudo apt install git (Ubuntu) или скачайте с git-scm.com
+
+Установите NVIDIA Container Toolkit (для GPU)
+
+bash
+distribution=$(. /etc/os-release;echo $ID$VERSION_ID)
+curl -s -L https://nvidia.github.io/nvidia-docker/gpgkey | sudo apt-key add -
+curl -s -L https://nvidia.github.io/nvidia-docker/$distribution/nvidia-docker.list | sudo tee /etc/apt/sources.list.d/nvidia-docker.list
+sudo apt-get update && sudo apt-get install -y nvidia-container-toolkit
+sudo systemctl restart docker
+Клонирование репозитория
+bash
+git clone https://github.com/ваш_username/auto-summarization-system.git
+cd auto-summarization-system
+Конфигурация
+Создайте файл .env на основе шаблона:
+
+bash
+cp .env.example .env
+Отредактируйте .env (при необходимости):
+
+ini
+# База данных
+POSTGRES_USER=summarizer
+POSTGRES_PASSWORD=secure_password
+POSTGRES_DB=summarization
+
+# MinIO
+MINIO_ROOT_USER=minioadmin
+MINIO_ROOT_PASSWORD=minioadmin123
+
+# JWT
+SECRET_KEY=your_super_secret_key_here
+
+# GPU (включите при наличии)
+USE_GPU=true
+Настройте параметры моделей в config.yaml (по желанию):
+
+yaml
+models:
+  extractive:
+    textrank:
+      damping_factor: 0.85
+      max_iter: 100
+  abstractive:
+    model_name: "sberbank-ai/ruT5-base"
+    fine_tuned_path: "./models/ruT5_scientific"
+Запуск системы
+Вариант А: полный запуск через Docker Compose (рекомендуемый)
+bash
+docker-compose up -d --build
+Эта команда поднимет все сервисы:
+
+postgres – база данных
+
+minio – объектное хранилище для файлов
+
+rabbitmq – брокер сообщений
+
+api – веб-приложение (FastAPI + React)
+
+celery_worker – обработчик задач экстракции
+
+celery_abstractive – обработчик абстрактивной генерации (при наличии GPU)
+
+Проверьте статус контейнеров:
+
+bash
+docker-compose ps
+Вариант Б: ручной запуск (для разработки)
+Установите Python 3.10 и создайте виртуальное окружение:
+
+bash
+python3.10 -m venv venv
+source venv/bin/activate  # Linux/macOS
+# или .\venv\Scripts\activate (Windows)
+Установите зависимости:
+
+bash
+pip install -r requirements.txt
+Установите предобученные модели:
+
+bash
+python scripts/download_models.py
+Запустите PostgreSQL и RabbitMQ локально (или через Docker):
+
+bash
+docker run -d --name postgres -e POSTGRES_PASSWORD=pass -p 5432:5432 postgres:15
+docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:management
+Примените миграции базы данных:
+
+bash
+alembic upgrade head
+Запустите бэкенд:
+
+bash
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+Запустите воркеры Celery (в отдельных терминалах):
+
+bash
+celery -A app.tasks worker -Q extractive -l info
+celery -A app.tasks worker -Q abstractive -l info
+Соберите и запустите фронтенд:
+
+bash
+cd frontend
+npm install
+npm start   # для разработки
+# или npm run build для production
+Проверка работоспособности
+Веб-интерфейс: откройте браузер по адресу http://localhost:3000 (или http://localhost:8000 если фронтенд встроен)
+
+API документация: http://localhost:8000/docs (Swagger UI)
+
+RabbitMQ Management: http://localhost:15672 (логин: guest, пароль: guest)
+
+MinIO Console: http://localhost:9001 (логин и пароль из .env)
+
+Тестовый запуск реферирования
+Через веб-интерфейс:
+
+Вставьте текст научной статьи в поле ввода
+
+Выберите метод (экстрактивный, абстрактивный, гибридный)
+
+Нажмите «Сжать»
+
+Дождитесь результата
+
+Через API (пример cURL):
+
+bash
+curl -X POST http://localhost:8000/api/v1/summarize \
+     -H "Content-Type: application/json" \
+     -d '{"text": "Текст вашей статьи...", "method": "hybrid", "compression_ratio": 0.3}'
+Остановка системы
+bash
+docker-compose down
+Устранение неполадок
+Проблема	Решение
+Ошибка подключения к БД	Проверьте, запущен ли контейнер PostgreSQL: docker ps
+Модель ruT5 не загружается	Проверьте интернет-соединение; модель весит ~1.5 ГБ
+Celery не принимает задачи	Проверьте RabbitMQ: docker logs rabbitmq
+Недостаточно памяти	Уменьшите batch size в конфиге или отключите GPU
+CUDA не обнаружена	Убедитесь, что установлен nvidia-docker и GPU доступен
+Примечания для production
+Используйте Nginx как reverse proxy для фронтенда и API
+
+Настройте HTTPS с помощью Let's Encrypt
+
+Для масштабирования увеличьте количество воркеров Celery
+
+Настройте резервное копирование PostgreSQL (pg_dump)
+
+Регулярно очищайте старые задачи из таблицы tasks
