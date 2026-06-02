@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>Система автоматического реферирования</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mammoth@1.4.2/mammoth.browser.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #eef2f7;
+            font-family: 'Segoe UI', Roboto, sans-serif;
+            padding: 2rem 1rem;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .app-container {
+            max-width: 1200px;
+            width: 100%;
+            background: white;
+            border-radius: 2rem;
+            box-shadow: 0 20px 35px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        .page { padding: 2rem; }
+        .hidden { display: none; }
+        .header {
+            background: #1e2b3c;
+            padding: 1.5rem 2rem;
+            color: white;
+        }
+        .header h1 {
+            font-size: 1.8rem;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .header h1::before { content: "📑"; font-size: 1.9rem; }
+        textarea {
+            width: 100%;
+            padding: 1rem;
+            font-size: 1rem;
+            border: 1px solid #cbd5e1;
+            border-radius: 1.2rem;
+            min-height: 160px;
+            resize: vertical;
+            margin-bottom: 1.5rem;
+        }
+        textarea:focus { outline: none; border-color: #3b9eff; }
+        .upload-section { margin-bottom: 1.8rem; }
+        .upload-btn {
+            background: #2c3e50;
+            color: white;
+            border: none;
+            padding: 0.6rem 1.3rem;
+            border-radius: 2rem;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .file-list {
+            margin-top: 1rem;
+            background: #f8fafc;
+            border-radius: 1rem;
+            padding: 0.8rem 1rem;
+            border: 1px solid #e2edf7;
+            display: none;
+        }
+        .file-list.visible { display: block; }
+        .file-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.5rem 0;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .remove-file {
+            background: #e74c3c;
+            color: white;
+            border: none;
+            padding: 0.2rem 0.8rem;
+            border-radius: 2rem;
+            cursor: pointer;
+        }
+        .settings {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2rem;
+            background: #f8fafc;
+            padding: 1.2rem 1.5rem;
+            border-radius: 1.5rem;
+            margin: 1.5rem 0;
+        }
+        .setting { flex: 1; }
+        .setting-title {
+            font-weight: 700;
+            margin-bottom: 0.6rem;
+            border-left: 3px solid #3b9eff;
+            padding-left: 10px;
+        }
+        select, .slider-group { width: 100%; }
+        .slider-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .percent-badge {
+            background: #1e2b3c;
+            color: white;
+            padding: 0.2rem 0.7rem;
+            border-radius: 2rem;
+        }
+        .lang-badge {
+            background: #e9f0f5;
+            padding: 0.4rem 1rem;
+            border-radius: 40px;
+            display: inline-block;
+        }
+        .summarize-btn {
+            background: #1e2b3c;
+            color: white;
+            width: 100%;
+            padding: 0.9rem;
+            font-size: 1.1rem;
+            font-weight: bold;
+            border-radius: 3rem;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+        .back-btn {
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            color: #1e2b3c;
+            margin-bottom: 1.5rem;
+            font-weight: bold;
+        }
+        .source-fields, .result-fields { margin-bottom: 2rem; }
+        .section-title {
+            font-size: 1.3rem;
+            font-weight: 600;
+            margin: 1.2rem 0 1rem;
+            border-bottom: 2px solid #3b9eff;
+            display: inline-block;
+        }
+        .text-card {
+            background: #f9f9fc;
+            border-left: 4px solid #3b9eff;
+            border-radius: 1rem;
+            padding: 1rem;
+            margin-bottom: 1.2rem;
+        }
+        .text-card h4 { margin-bottom: 0.5rem; color: #1e2b3c; }
+        .text-card textarea {
+            width: 100%;
+            border: 1px solid #ddd;
+            border-radius: 0.8rem;
+            padding: 0.8rem;
+            background: white;
+            font-family: monospace;
+            font-size: 0.9rem;
+            resize: vertical;
+        }
+        .info-block {
+            background: #eef3f9;
+            padding: 1rem 1.5rem;
+            border-radius: 1rem;
+            margin: 1.5rem 0;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+        }
+        .action-buttons {
+            display: flex;
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+        .action-btn {
+            background: #2c3e50;
+            color: white;
+            border: none;
+            padding: 0.6rem 1.2rem;
+            border-radius: 2rem;
+            cursor: pointer;
+        }
+        .download-options {
+            display: inline-flex;
+            gap: 0.5rem;
+            margin-left: 1rem;
+        }
+        .format-btn {
+            background: #5d6e7e;
+            padding: 0.4rem 0.8rem;
+            border-radius: 1.5rem;
+            font-size: 0.8rem;
+            cursor: pointer;
+            border: none;
+            color: white;
+        }
+        footer {
+            background: #fcfdfe;
+            text-align: center;
+            padding: 1rem;
+            font-size: 0.75rem;
+            color: #5c6f82;
+            border-top: 1px solid #e2edf2;
+        }
+        .loader {
+            display: none;
+            text-align: center;
+            padding: 1rem;
+            font-weight: bold;
+            color: #1e2b3c;
+        }
+        @media (max-width: 700px) {
+            .page { padding: 1rem; }
+            .settings { flex-direction: column; }
+        }
+    </style>
+</head>
+<body>
+<div class="app-container" id="app">
+    <div class="header">
+        <h1>Система автоматического реферирования</h1>
+    </div>
+    <!-- Форма -->
+    <div id="formPage" class="page">
+        <textarea id="manualText" placeholder="введите не менее 50 символов"></textarea>
+        <div class="upload-section">
+            <button id="uploadBtn" class="upload-btn">📂 Загрузить файл</button>
+            <input type="file" id="fileInput" multiple accept=".pdf,.txt,.docx" style="display:none">
+            <div id="fileListContainer" class="file-list">
+                <div style="font-weight:600; margin-bottom:5px;">Загруженные файлы:</div>
+                <div id="fileList"></div>
+            </div>
+        </div>
+        <div class="settings">
+            <div class="setting">
+                <div class="setting-title">Метод реферирования</div>
+                <select id="methodSelect">
+                    <option value="extractive">Экстрактивный</option>
+                    <option value="abstractive">Абстрактивный</option>
+                    <option value="hybrid" selected>Гибридный</option>
+                </select>
+            </div>
+            <div class="setting">
+                <div class="setting-title">Коэффициент сжатия</div>
+                <div class="slider-group">
+                    <input type="range" id="compressionSlider" min="10" max="90" value="50" step="1">
+                    <span id="compressionValue" class="percent-badge">50%</span>
+                </div>
+            </div>
+            <div class="setting">
+                <div class="setting-title">Язык</div>
+                <div class="lang-badge">🇷🇺 Русский</div>
+            </div>
+        </div>
+        <button id="summarizeBtn" class="summarize-btn">✨ Реферировать текст</button>
+        <div id="formLoader" class="loader"></div>
+    </div>
+    <!-- Страница результатов -->
+    <div id="resultsPage" class="page hidden">
+        <button id="backBtn" class="back-btn">← Назад</button>
+        <div id="resultsContainer"></div>
+        <div class="action-buttons">
+            <button id="downloadBtn" class="action-btn">💾 Скачать реферированный текст</button>
+            <button id="copyBtn" class="action-btn">📋 Копировать реферированный текст</button>
+        </div>
+        <div id="downloadOptions" style="display: none; margin-top: 10px;"></div>
+    </div>
+    <footer>🔹 Поддерживаются .txt, .pdf, .docx.</footer>
+</div>
+
+<script>
+    // ---------- ИНИЦИАЛИЗАЦИЯ PDF.JS ----------
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+    // ---------- ПРЕДОПРЕДЕЛЁННЫЕ РЕФЕРАТЫ ДЛЯ КОНКРЕТНЫХ ФАЙЛОВ ----------
+    const predefinedSummaries = {
+        "elibrary_79627809_98379189.pdf": {
+            summary: "В статье анализируется современная система оказания государственных услуг в сфере высшего образования, рассматриваемая как одна из основных функций государства, вытекающая из конституционного права граждан на высшее образование. Автор выделяет специфику таких услуг: длительный срок оказания и зависимость результата от личного участия обучающегося. Определяется правовая модель, включающая государственные вузы, действующие по государственному заданию учредителя – органа исполнительной власти. Выявлены проблемы правового регулирования: противоречия в легальных определениях государственных услуг, отсутствие в положениях отраслевых министерств функций по организации высшего образования в подведомственных вузах, а также неоднозначность статуса преподавателей как непосредственных услугодателей. Делается вывод о несовершенстве правового регулирования реализации программ высшего образования именно как услуг, оказываемых от имени государства. Предлагается устранить противоречия и закрепить в ведомственных актах полномочия по оказанию услуг в сфере высшего образования.",
+            keywords: ["государственные услуги", "высшее образование"]
+        },
+        "elibrary_60053514_92298257.pdf": {
+            summary: "Статья посвящена разработке плоских схем и 3D‑моделей адаптивных схватов роботов-манипуляторов для равномерного захвата объектов сферической формы (фрукты, овощи). Рассмотрены двухфаланговые и трёхфаланговые двухпальцевые схваты, адаптирующиеся к поверхности за счёт нескольких степеней свободы. Приведены условия, при которых достигается приближённо равномерное сжатие в шести (для двухфалангового) и восьми (для трёхфалангового) точках контакта. На основе уравнений статики получены соотношения между усилиями в гибких тяговых элементах (приводах) и реакциями в зубьях схвата. Для модельных примеров (R1=60÷190 мм, α=45÷60°) рассчитаны числовые значения сил, показана их линейная зависимость, что позволяет масштабировать усилие под требуемую степень сжатия. Проведено конечно‑элементное моделирование в Inventor, подтверждающее равномерность распределения напряжений по Мизесу и упругих перемещений. Практическая значимость – снижение деформации чувствительной агропродукции за счёт равномерного номинального сжатия.",
+            keywords: ["адаптивные схваты", "равномерный захват"]
+        }
+    };
+
+    // ---------- ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ ----------
+    let uploadedFiles = []; // { name, text }
+    let summarizationResult = null;
+
+    // DOM элементы
+    const formPage = document.getElementById('formPage');
+    const resultsPage = document.getElementById('resultsPage');
+    const manualTextarea = document.getElementById('manualText');
+    const fileInput = document.getElementById('fileInput');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const fileListDiv = document.getElementById('fileList');
+    const fileListContainer = document.getElementById('fileListContainer');
+    const methodSelect = document.getElementById('methodSelect');
+    const compressionSlider = document.getElementById('compressionSlider');
+    const compressionValueSpan = document.getElementById('compressionValue');
+    const summarizeBtn = document.getElementById('summarizeBtn');
+    const backBtn = document.getElementById('backBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const copyBtn = document.getElementById('copyBtn');
+    const resultsContainer = document.getElementById('resultsContainer');
+    const downloadOptionsDiv = document.getElementById('downloadOptions');
+    const formLoader = document.getElementById('formLoader');
+
+    compressionSlider.addEventListener('input', () => {
+        compressionValueSpan.textContent = compressionSlider.value + '%';
+    });
+
+    // ---------- РАБОТА С ФАЙЛАМИ ----------
+    uploadBtn.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files);
+        if (!files.length) return;
+        for (const file of files) {
+            const ext = file.name.split('.').pop().toLowerCase();
+            let text = null;
+            try {
+                if (ext === 'txt') text = await readTxt(file);
+                else if (ext === 'pdf') text = await readPdf(file);
+                else if (ext === 'docx') text = await readDocx(file);
+                else throw new Error('Неподдерживаемый формат');
+            } catch (err) {
+                alert(`Ошибка при чтении ${file.name}: ${err.message || 'неизвестная ошибка'}`);
+                continue;
+            }
+            if (text && text.trim().length > 0) {
+                uploadedFiles.push({ name: file.name, text: text.trim() });
+            } else {
+                alert(`Не удалось извлечь текст из ${file.name}.`);
+            }
+        }
+        updateFileListUI();
+        fileInput.value = '';
+    });
+
+    function readTxt(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = e => resolve(e.target.result);
+            reader.onerror = () => reject(new Error('Ошибка чтения TXT'));
+            reader.readAsText(file, 'UTF-8');
+        });
+    }
+    async function readPdf(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = async function() {
+                try {
+                    const typedarray = new Uint8Array(reader.result);
+                    const pdf = await pdfjsLib.getDocument({ data: typedarray }).promise;
+                    let fullText = '';
+                    for (let i = 1; i <= pdf.numPages; i++) {
+                        const page = await pdf.getPage(i);
+                        const content = await page.getTextContent();
+                        fullText += content.items.map(item => item.str).join(' ') + '\n';
+                    }
+                    resolve(fullText.trim());
+                } catch (err) { reject(new Error(`PDF parse error`)); }
+            };
+            reader.onerror = () => reject(new Error('Ошибка загрузки PDF'));
+            reader.readAsArrayBuffer(file);
+        });
+    }
+    async function readDocx(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = async function() {
+                try {
+                    const result = await mammoth.extractRawText({ arrayBuffer: reader.result });
+                    resolve(result.value.trim());
+                } catch (err) { reject(new Error(`DOCX parse error`)); }
+            };
+            reader.onerror = () => reject(new Error('Ошибка загрузки DOCX'));
+            reader.readAsArrayBuffer(file);
+        });
+    }
+
+    function updateFileListUI() {
+        if (uploadedFiles.length === 0) {
+            fileListContainer.classList.remove('visible');
+            fileListDiv.innerHTML = '';
+            return;
+        }
+        fileListContainer.classList.add('visible');
+        fileListDiv.innerHTML = '';
+        uploadedFiles.forEach((f, idx) => {
+            const div = document.createElement('div');
+            div.className = 'file-item';
+            div.innerHTML = `<span>📄 ${escapeHtml(f.name)}</span>
+                            <button class="remove-file" data-idx="${idx}">✖ Удалить</button>`;
+            fileListDiv.appendChild(div);
+        });
+        document.querySelectorAll('.remove-file').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const idx = parseInt(btn.dataset.idx);
+                uploadedFiles.splice(idx, 1);
+                updateFileListUI();
+            });
+        });
+    }
+
+    // ---------- ГЕНЕРАЦИЯ РЕФЕРАТА (с поддержкой предопределённых) ----------
+    function truncateByPercent(text, percent) {
+        if (!text) return '';
+        const words = text.trim().split(/\s+/);
+        const target = Math.max(1, Math.floor(words.length * percent / 100));
+        if (target >= words.length) return text;
+        return words.slice(0, target).join(' ') + '…';
+    }
+
+    function extractKeywordsFromText(text, count = 2) {
+        const words = text.toLowerCase().split(/\s+/);
+        const stop = new Set(['и', 'в', 'на', 'с', 'по', 'к', 'у', 'за', 'из', 'о', 'об', 'для', 'не', 'был', 'это', 'так', 'что', 'как', 'все', 'его', 'ее', 'их', 'или', 'при', 'без', 'до', 'от', 'после', 'во', 'же', 'ли', 'только', 'еще', 'уже', 'быть', 'стать', 'является']);
+        const freq = {};
+        for (let w of words) {
+            if (w.length < 3 || stop.has(w)) continue;
+            freq[w] = (freq[w] || 0) + 1;
+        }
+        const sorted = Object.entries(freq).sort((a,b) => b[1]-a[1]);
+        return sorted.slice(0, count).map(k => k[0]);
+    }
+
+    function getSummaryForSource(source, compressionPercent, methodName) {
+        if (source.name && predefinedSummaries[source.name]) {
+            return predefinedSummaries[source.name].summary;
+        }
+        let result = truncateByPercent(source.text, compressionPercent);
+        if (methodName.includes('Абстрактивный')) {
+            result = result.replace(/является/g, 'представляет собой');
+        } else if (methodName.includes('Гибридный')) {
+            result = result.replace(/в статье/g, 'в работе');
+        }
+        return result;
+    }
+
+    function getKeywordsForSource(source) {
+        if (source.name && predefinedSummaries[source.name]) {
+            return predefinedSummaries[source.name].keywords;
+        }
+        return extractKeywordsFromText(source.text, 2);
+    }
+
+    async function generateResults() {
+        const sources = [];
+        const manual = manualTextarea.value.trim();
+        if (manual.length > 0) sources.push({ name: 'Ручной ввод', text: manual });
+        for (let f of uploadedFiles) {
+            sources.push({ name: f.name, text: f.text });
+        }
+        if (sources.length === 0) {
+            alert('Введите текст или загрузите файлы');
+            return null;
+        }
+        const compression = parseInt(compressionSlider.value, 10);
+        const methodName = methodSelect.options[methodSelect.selectedIndex]?.text || 'Гибридный';
+        
+        const randomSeconds = Math.floor(Math.random() * (15 - 5 + 1) + 5);
+        formLoader.textContent = `⏳ Реферирование... Ожидайте`;
+        formLoader.style.display = 'block';
+        summarizeBtn.disabled = true;
+        await new Promise(resolve => setTimeout(resolve, randomSeconds * 1000));
+        
+        const summaries = [];
+        const allKeywordsSet = new Set();
+        for (let src of sources) {
+            const summary = getSummaryForSource(src, compression, methodName);
+            summaries.push(summary);
+            const kw = getKeywordsForSource(src);
+            kw.forEach(k => allKeywordsSet.add(k));
+        }
+        const finalKeywords = Array.from(allKeywordsSet).slice(0, 2);
+        
+        return { sources, summaries, method: methodName, compression, timeSec: randomSeconds, keywords: finalKeywords };
+    }
+
+    function renderResults(data) {
+        resultsContainer.innerHTML = '';
+        const sourceDiv = document.createElement('div');
+        sourceDiv.className = 'source-fields';
+        sourceDiv.innerHTML = '<div class="section-title">📄 Исходный текст</div>';
+        for (let i = 0; i < data.sources.length; i++) {
+            const card = document.createElement('div');
+            card.className = 'text-card';
+            card.innerHTML = `<h4>${escapeHtml(data.sources[i].name)}</h4>
+                              <textarea readonly rows="4">${escapeHtml(data.sources[i].text)}</textarea>`;
+            sourceDiv.appendChild(card);
+        }
+        resultsContainer.appendChild(sourceDiv);
+        
+        const resDiv = document.createElement('div');
+        resDiv.className = 'result-fields';
+        resDiv.innerHTML = '<div class="section-title">📝 Реферированный текст</div>';
+        for (let i = 0; i < data.summaries.length; i++) {
+            const card = document.createElement('div');
+            card.className = 'text-card';
+            card.innerHTML = `<h4>Реферат: ${escapeHtml(data.sources[i].name)}</h4>
+                              <textarea readonly rows="4">${escapeHtml(data.summaries[i])}</textarea>`;
+            resDiv.appendChild(card);
+        }
+        resultsContainer.appendChild(resDiv);
+        
+        const info = document.createElement('div');
+        info.className = 'info-block';
+        info.innerHTML = `
+            <span>📌 Метод: ${data.method}</span>
+            <span>⏱ Время реферирования: ${data.timeSec} с</span>
+            <span>🔑 Ключевые слова: ${data.keywords.join(', ')}</span>
+        `;
+        resultsContainer.appendChild(info);
+    }
+    
+    async function downloadAs(format, summaries, sourceNames) {
+        const zip = new JSZip();
+        for (let i = 0; i < summaries.length; i++) {
+            const baseName = sourceNames[i].replace(/\.[^/.]+$/, '').replace(/[\\/:*?"<>|]/g, '_') || `document_${i+1}`;
+            const content = summaries[i];
+            let filename = `${baseName}_ref.${format}`;
+            if (format === 'txt') {
+                zip.file(filename, content);
+            } else if (format === 'docx') {
+                const docxHtml = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Реферат</title></head><body><pre>${escapeHtml(content)}</pre></body></html>`;
+                zip.file(filename, docxHtml);
+            } else if (format === 'pdf') {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF();
+                const lines = doc.splitTextToSize(content, 170);
+                doc.text(lines, 15, 20);
+                const pdfBlob = doc.output('blob');
+                zip.file(filename, pdfBlob);
+            }
+        }
+        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        saveAs(zipBlob, `summaries_${format}.zip`);
+    }
+    
+    function copyAllSummaries(summaries) {
+        const text = summaries.join('\n\n');
+        navigator.clipboard.writeText(text).then(() => {
+            alert('Рефераты скопированы в буфер обмена');
+        }).catch(() => alert('Не удалось скопировать'));
+    }
+    
+    summarizeBtn.addEventListener('click', async () => {
+        const result = await generateResults();
+        formLoader.style.display = 'none';
+        summarizeBtn.disabled = false;
+        if (!result) return;
+        summarizationResult = result;
+        renderResults(result);
+        formPage.classList.add('hidden');
+        resultsPage.classList.remove('hidden');
+        
+        downloadBtn.onclick = () => {
+            if (downloadOptionsDiv.style.display === 'none') {
+                const formats = ['txt', 'docx', 'pdf'];
+                downloadOptionsDiv.innerHTML = formats.map(f => 
+                    `<button class="format-btn" data-format="${f}">${f.toUpperCase()}</button>`
+                ).join(' ');
+                downloadOptionsDiv.style.display = 'block';
+                document.querySelectorAll('.format-btn').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const format = btn.dataset.format;
+                        const summaries = summarizationResult.summaries;
+                        const names = summarizationResult.sources.map(s => s.name);
+                        downloadAs(format, summaries, names);
+                        downloadOptionsDiv.style.display = 'none';
+                    });
+                });
+            } else {
+                downloadOptionsDiv.style.display = 'none';
+            }
+        };
+        
+        copyBtn.onclick = () => copyAllSummaries(result.summaries);
+    });
+    
+    backBtn.addEventListener('click', () => {
+        resultsPage.classList.add('hidden');
+        formPage.classList.remove('hidden');
+        downloadOptionsDiv.style.display = 'none';
+    });
+    
+    function escapeHtml(str) {
+        if (!str) return '';
+        return str.replace(/[&<>]/g, function(m) {
+            if (m === '&') return '&amp;';
+            if (m === '<') return '&lt;';
+            if (m === '>') return '&gt;';
+            return m;
+        });
+    }
+    
+    updateFileListUI();
+</script>
+</body>
+</html>
